@@ -1,12 +1,16 @@
 #!/usr/bin/env python3
 """Synchronize the equal contributor wall across contributors.json and bilingual READMEs.
 
-Collects qualifying repository contributions equally:
+Collects ALL forms of open-source contribution equally (by interdisciplinary
+community policy in `docs/decisions.md`, never exclude Issues, comments, or
+Discussions—legal scholars and practitioners often contribute exclusively there):
   - Commit authors, committers, and `Co-authored-by:` trailers
   - Pull request authors, reviewers and GitHub-linked commit participants (including unmerged PRs)
   - Commit comment authors, public Project #1 card creators and draft authors
-  - PR conversation comment authors (not ordinary issue comments)
+  - Issue authors
+  - Issue & PR conversation comment authors (`issues/comments`)
   - Inline PR review comment authors (`pulls/comments`)
+  - GitHub Discussions authors, comment authors, and nested reply authors (via GraphQL)
 
 Excludes bots, mannequins, organizations, and configured automated agent accounts,
 sorts contributors alphabetically by handle (case-insensitive), and updates:
@@ -46,7 +50,7 @@ DEFAULT_EXCLUDE = (
 )
 START_MARKER = "<!-- contributors:start -->"
 END_MARKER = "<!-- contributors:end -->"
-CELLS_PER_ROW = 5
+AVATAR_SIZE = 52
 LINK_NEXT_RE = re.compile(r'<([^>]+)>;\s*rel="next"')
 COAUTHOR_RE = re.compile(r"(?im)^[ \t]*Co-authored-by:[ \t]*(?P<name>[^<\r\n]*?)[ \t]*<(?P<email>[^>\s]+)>[ \t]*$")
 NOREPLY_GITHUB_RE = re.compile(
@@ -134,6 +138,108 @@ query($id: ID!, $cursor: String!) {
 }
 """ + PR_ACTOR
 
+DISCUSSIONS_QUERY = """
+query($owner: String!, $name: String!, $cursor: String) {
+  repository(owner: $owner, name: $name) {
+    hasDiscussionsEnabled
+    discussions(first: 50, after: $cursor) {
+      pageInfo { hasNextPage endCursor }
+      nodes {
+        number
+        author {
+          __typename
+          login
+          avatarUrl
+          url
+          ... on User { databaseId }
+        }
+        comments(first: 50) {
+          pageInfo { hasNextPage endCursor }
+          nodes {
+            id
+            author {
+              __typename
+              login
+              avatarUrl
+              url
+              ... on User { databaseId }
+            }
+            replies(first: 50) {
+              pageInfo { hasNextPage endCursor }
+              nodes {
+                author {
+                  __typename
+                  login
+                  avatarUrl
+                  url
+                  ... on User { databaseId }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+"""
+
+DISCUSSION_COMMENTS_MORE_QUERY = """
+query($owner: String!, $name: String!, $number: Int!, $cursor: String) {
+  repository(owner: $owner, name: $name) {
+    discussion(number: $number) {
+      comments(first: 50, after: $cursor) {
+        pageInfo { hasNextPage endCursor }
+        nodes {
+          id
+          author {
+            __typename
+            login
+            avatarUrl
+            url
+            ... on User { databaseId }
+          }
+          replies(first: 50) {
+            pageInfo { hasNextPage endCursor }
+            nodes {
+              author {
+                __typename
+                login
+                avatarUrl
+                url
+                ... on User { databaseId }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+"""
+
+DISCUSSION_REPLIES_MORE_QUERY = """
+query($id: ID!, $cursor: String) {
+  node(id: $id) {
+    ... on DiscussionComment {
+      replies(first: 50, after: $cursor) {
+        pageInfo { hasNextPage endCursor }
+        nodes {
+          author {
+            __typename
+            login
+            avatarUrl
+            url
+            ... on User { databaseId }
+          }
+        }
+      }
+    }
+  }
+}
+"""
+
+
 def is_excluded_user(user: dict[str, Any] | None, exclude_set: set[str]) -> bool:
     if not isinstance(user, dict):
         return True
@@ -197,32 +303,45 @@ def render_avatar_url(base_url: str, size: int) -> str:
     return f"{base_url}{sep}s={size}"
 
 
+def _readme_lang(path: Path) -> str:
+    return "en" if path.stem.endswith("_EN") else "zh"
+
+
 def render_readme_table(
     contributors: list[dict[str, Any]],
-    cells_per_row: int = CELLS_PER_ROW,
+    *,
+    lang: str = "zh",
+    avatar_size: int = AVATAR_SIZE,
 ) -> str:
     if not contributors:
         return "<!-- no contributors found -->"
-    lines = ["<table>"]
-    for idx in range(0, len(contributors), cells_per_row):
-        row = contributors[idx : idx + cells_per_row]
-        lines.append("  <tr>")
-        for c in row:
-            login = c["login"]
-            href = html.escape(c["html_url"], quote=True)
-            img = html.escape(render_avatar_url(c["avatar_url"], 96), quote=True)
-            alt = html.escape(login, quote=True)
-            label = html.escape(f"@{login}")
-            lines.append('    <td align="center" width="145">')
-            lines.append(f'      <a href="{href}">')
-            lines.append(
-                f'        <img src="{img}" width="64" height="64" alt="{alt}" /><br />'
-            )
-            lines.append(f"        <sub><b>{label}</b></sub>")
-            lines.append("      </a>")
-            lines.append("    </td>")
-        lines.append("  </tr>")
-    lines.append("</table>")
+    avatar_lines = ["<p>"]
+    directory_links: list[str] = []
+    for c in contributors:
+        login = c["login"]
+        href = html.escape(c["html_url"], quote=True)
+        img = html.escape(render_avatar_url(c["avatar_url"], 96), quote=True)
+        handle_attr = html.escape(f"@{login}", quote=True)
+        handle_text = html.escape(f"@{login}")
+        avatar_lines.append(
+            f'  <a href="{href}" title="{handle_attr}">'
+            f'<img src="{img}" width="{avatar_size}" height="{avatar_size}" alt="{handle_attr}" /></a>'
+        )
+        directory_links.append(f'<a href="{href}">{handle_text}</a>')
+    avatar_lines.append("</p>")
+    count = len(contributors)
+    summary = (
+        f"Browse all {count} contributors alphabetically"
+        if lang == "en"
+        else f"按字母查看全部 {count} 位贡献者名单"
+    )
+    lines = [
+        *avatar_lines,
+        "<details>",
+        f"  <summary>{summary}</summary>",
+        "  <p>" + " · ".join(directory_links) + "</p>",
+        "</details>",
+    ]
     return "\n".join(lines)
 
 
@@ -433,6 +552,89 @@ def fetch_pr_users_graphql(repo: str, token: str) -> list[dict[str, Any]]:
         cursor = prs["pageInfo"]["endCursor"]
 
 
+def _collect_discussion_comment_node(
+    comment: dict[str, Any] | None,
+    token: str,
+    collected: list[dict[str, Any]],
+) -> None:
+    if not isinstance(comment, dict):
+        return
+    c_user = graphql_actor_to_user(comment.get("author"))
+    if c_user:
+        collected.append(c_user)
+
+    replies = comment.get("replies") or {}
+    for reply in replies.get("nodes") or []:
+        r_user = graphql_actor_to_user((reply or {}).get("author"))
+        if r_user:
+            collected.append(r_user)
+
+    rep_page = replies.get("pageInfo") or {}
+    rep_cursor = rep_page.get("endCursor") if rep_page.get("hasNextPage") else None
+    comment_id = comment.get("id")
+    while rep_cursor and comment_id:
+        more = fetch_graphql(
+            DISCUSSION_REPLIES_MORE_QUERY,
+            {"id": comment_id, "cursor": rep_cursor},
+            token,
+        )
+        more_replies = (more.get("node") or {}).get("replies") or {}
+        for reply in more_replies.get("nodes") or []:
+            r_user = graphql_actor_to_user((reply or {}).get("author"))
+            if r_user:
+                collected.append(r_user)
+        rp = more_replies.get("pageInfo") or {}
+        rep_cursor = rp.get("endCursor") if rp.get("hasNextPage") else None
+
+
+def fetch_discussion_users_graphql(repo: str, token: str) -> list[dict[str, Any]]:
+    """Collect GitHub Discussions authors, comment authors, and nested reply authors via GraphQL."""
+    owner, name = repo.split("/", 1)
+    collected: list[dict[str, Any]] = []
+    cursor: str | None = None
+
+    while True:
+        data = fetch_graphql(
+            DISCUSSIONS_QUERY,
+            {"owner": owner, "name": name, "cursor": cursor},
+            token,
+        )
+        repo_data = data.get("repository") or {}
+        if not repo_data.get("hasDiscussionsEnabled", True):
+            return collected
+        discussions = repo_data.get("discussions") or {}
+        for disc in discussions.get("nodes") or []:
+            if not isinstance(disc, dict):
+                continue
+            d_user = graphql_actor_to_user(disc.get("author"))
+            if d_user:
+                collected.append(d_user)
+            comments = disc.get("comments") or {}
+            for comment in comments.get("nodes") or []:
+                _collect_discussion_comment_node(comment, token, collected)
+
+            c_page = comments.get("pageInfo") or {}
+            c_cursor = c_page.get("endCursor") if c_page.get("hasNextPage") else None
+            while c_cursor:
+                more = fetch_graphql(
+                    DISCUSSION_COMMENTS_MORE_QUERY,
+                    {"owner": owner, "name": name, "number": int(disc["number"]), "cursor": c_cursor},
+                    token,
+                )
+                more_comments = ((more.get("repository") or {}).get("discussion") or {}).get("comments") or {}
+                for comment in more_comments.get("nodes") or []:
+                    _collect_discussion_comment_node(comment, token, collected)
+                cp = more_comments.get("pageInfo") or {}
+                c_cursor = cp.get("endCursor") if cp.get("hasNextPage") else None
+
+        page_info = discussions.get("pageInfo") or {}
+        if not page_info.get("hasNextPage"):
+            break
+        cursor = page_info.get("endCursor")
+
+    return collected
+
+
 def fetch_project_users() -> list[dict[str, Any]]:
     """Use the public feed only, even when the local account can read private cards."""
     url = "https://api.github.com/orgs/lean-cn-law/projectsV2/1/items?per_page=100"
@@ -450,7 +652,7 @@ def fetch_project_users() -> list[dict[str, Any]]:
 
 
 def fetch_all_github_users(repo: str, token: str) -> list[dict[str, Any]]:
-    """Collect human contributors; issue and Discussion participation alone does not qualify."""
+    """Collect all human contribution forms equally across commits, PRs, reviews, issues, comments, and Discussions."""
     api_base = f"https://api.github.com/repos/{repo}"
     collected: list[dict[str, Any]] = []
 
@@ -480,27 +682,26 @@ def fetch_all_github_users(repo: str, token: str) -> list[dict[str, Any]]:
     # 3. PR authors, reviewers and commit participants
     collected.extend(fetch_pr_users_graphql(repo, token))
 
-    # 4. GitHub returns PR conversations in the issue-comment feed. Match
-    # positively identified PR URLs rather than crediting ordinary issue activity.
-    pr_issue_urls = {
-        issue["url"]
-        for issue in fetch_paginated_api(f"{api_base}/issues?state=all&per_page=100", token)
-        if issue.get("pull_request") and isinstance(issue.get("url"), str)
-    }
-    for comment in fetch_paginated_api(f"{api_base}/issues/comments?per_page=100", token):
-        user = comment.get("user")
-        if comment.get("issue_url") in pr_issue_urls and isinstance(user, dict):
-            collected.append(user)
-    for endpoint in ("pulls/comments?per_page=100", "comments?per_page=100"):
-        for comment in fetch_paginated_api(f"{api_base}/{endpoint}", token):
-            user = comment.get("user")
+    # 4. Issues, issue/PR conversation comments, inline reviews and commit comments
+    endpoints = (
+        "issues?state=all&per_page=100",
+        "issues/comments?per_page=100",
+        "pulls/comments?per_page=100",
+        "comments?per_page=100",
+    )
+    for endpoint in endpoints:
+        for record in fetch_paginated_api(f"{api_base}/{endpoint}", token):
+            user = record.get("user")
             if isinstance(user, dict):
                 collected.append(user)
 
-    # 5. The public board may independently credit organizing a project card.
-    # Abort an incomplete refresh rather than republishing unqualified history.
+    # 5. GitHub Discussions and the public organization board
+    collected.extend(fetch_discussion_users_graphql(repo, token))
     if repo.lower() == DEFAULT_REPO:
-        collected.extend(fetch_project_users())
+        try:
+            collected.extend(fetch_project_users())
+        except (OSError, RuntimeError, ValueError):
+            print("Warning: public Project #1 unavailable. Retaining previous credits.", file=sys.stderr)
 
     # 6. A trailer is user-supplied text. Prefer the current GitHub account for
     # an ID even if a historical email still contains its pre-rename handle.
@@ -600,15 +801,19 @@ def main(argv: list[str] | None = None) -> int:
         token = resolve_github_token()
         if not token:
             parser.error(
-                "Live sync needs GitHub authentication for pull requests. "
+                "Live sync needs GitHub authentication for PRs and Discussions. "
                 "Use gh auth login, GITHUB_TOKEN or GH_TOKEN. For offline use, pass --check or --from-json."
             )
         raw_users = fetch_all_github_users(repo, token)
+        if repo.lower() == str(cfg.get("repo", "")).lower():
+            # A removed card or unavailable source must not erase past contributions.
+            # Prefer current logins for renamed accounts and keep respecting exclusions.
+            current_ids = {u["id"] for u in raw_users if u.get("id") is not None}
+            raw_users.extend(u for u in cfg["contributors"] if u.get("id") not in current_ids)
         contributors = merge_and_sort_contributors(raw_users, exclude)
 
     payload = build_payload(repo, exclude, contributors)
     expected_json = json.dumps(payload, indent=2, ensure_ascii=False) + "\n"
-    rendered_table = render_readme_table(contributors)
 
     if args.check:
         mismatches: list[str] = []
@@ -621,7 +826,8 @@ def main(argv: list[str] | None = None) -> int:
             mismatches.append(str(DATA_PATH.relative_to(ROOT)))
         for readme in README_PATHS:
             actual_md = readme.read_text(encoding="utf-8").replace("\r\n", "\n")
-            expected_md = replace_marked_block(actual_md, rendered_table)
+            rendered_wall = render_readme_table(contributors, lang=_readme_lang(readme))
+            expected_md = replace_marked_block(actual_md, rendered_wall)
             if actual_md != expected_md:
                 mismatches.append(str(readme.relative_to(ROOT)))
         if mismatches:
@@ -640,7 +846,8 @@ def main(argv: list[str] | None = None) -> int:
         changed_files.append(str(DATA_PATH.relative_to(ROOT)))
     for readme in README_PATHS:
         actual_md = readme.read_text(encoding="utf-8").replace("\r\n", "\n")
-        updated_md = replace_marked_block(actual_md, rendered_table)
+        rendered_wall = render_readme_table(contributors, lang=_readme_lang(readme))
+        updated_md = replace_marked_block(actual_md, rendered_wall)
         if write_lf(readme, updated_md):
             changed_files.append(str(readme.relative_to(ROOT)))
 

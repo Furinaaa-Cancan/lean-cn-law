@@ -5475,13 +5475,22 @@ DO NOT hand-edit; regenerate with:
 #print axioms CnLaw.Semantics.SaleFruits.unknown_agreement
 #print axioms CnLaw.Semantics.SaleFruits.zero_and_empty_boundaries
 -- CnLaw.Semantics.CivilCommercial.Contracts.SaleInspectionPeriod
+#print axioms CnLaw.Semantics.SaleInspectionPeriod.art621_agreed_period_boundary
 #print axioms CnLaw.Semantics.SaleInspectionPeriod.art621_agreed_period_no_notice_deemed_conforming
+#print axioms CnLaw.Semantics.SaleInspectionPeriod.art621_beyond_outer_cap_deemed_conforming
 #print axioms CnLaw.Semantics.SaleInspectionPeriod.art621_missing_delivery_day_undetermined
+#print axioms CnLaw.Semantics.SaleInspectionPeriod.art621_missing_discovery_day_within_cap_undetermined
+#print axioms CnLaw.Semantics.SaleInspectionPeriod.art621_missing_reasonable_period_within_cap_undetermined
+#print axioms CnLaw.Semantics.SaleInspectionPeriod.art621_outer_limit_kind_matches_cap
+#print axioms CnLaw.Semantics.SaleInspectionPeriod.art621_reasonable_period_boundary
+#print axioms CnLaw.Semantics.SaleInspectionPeriod.art621_reasonable_period_missing_input_concrete
 #print axioms CnLaw.Semantics.SaleInspectionPeriod.art621_seller_bad_faith_always_unrestricted
+#print axioms CnLaw.Semantics.SaleInspectionPeriod.art621_timely_without_agreed_period_requires_reasonable_period
 #print axioms CnLaw.Semantics.SaleInspectionPeriod.art621_two_year_and_warranty_switch_concrete
 #print axioms CnLaw.Semantics.SaleInspectionPeriod.art621_warranty_overrides_two_year_cap
 #print axioms CnLaw.Semantics.SaleInspectionPeriod.art622_art623_short_period_and_receipt_concrete
 #print axioms CnLaw.Semantics.SaleInspectionPeriod.art622_statutory_floor_never_shortened
+#print axioms CnLaw.Semantics.SaleInspectionPeriod.art622_statutory_floor_single_sided
 #print axioms CnLaw.Semantics.SaleInspectionPeriod.art622_too_short_agreed_period_only_binds_apparent
 #print axioms CnLaw.Semantics.SaleInspectionPeriod.art623_contrary_evidence_rebuts_presumption
 #print axioms CnLaw.Semantics.SaleInspectionPeriod.art623_presumption_requires_no_agreed_period_and_listed_specs
@@ -8509,6 +8518,18 @@ DO NOT hand-edit; regenerate with:
 #print axioms CnLaw.Semantics.WillFormalityRequirements.art1138_oral_survives_if_emergency_ongoing_or_incapable_concrete
 #print axioms CnLaw.Semantics.WillFormalityRequirements.art1139_1140_notarized_and_witness_exclusion_concrete
 #print axioms CnLaw.Semantics.WillFormalityRequirements.art1140_disqualified_witness_never_counts
+-- CnLaw.Semantics.CivilCommercial.Succession.WillPriority
+#print axioms CnLaw.Semantics.WillPriority.applies_iff
+#print axioms CnLaw.Semantics.WillPriority.earlier_date
+#print axioms CnLaw.Semantics.WillPriority.irrelevant_item
+#print axioms CnLaw.Semantics.WillPriority.later_date_check
+#print axioms CnLaw.Semantics.WillPriority.no_rival
+#print axioms CnLaw.Semantics.WillPriority.pair_order
+#print axioms CnLaw.Semantics.WillPriority.permutation
+#print axioms CnLaw.Semantics.WillPriority.same_date_evidence
+#print axioms CnLaw.Semantics.WillPriority.strict_priority_asymmetric
+#print axioms CnLaw.Semantics.WillPriority.strictly_last_iff
+#print axioms CnLaw.Semantics.WillPriority.third_will
 -- CnLaw.Semantics.CivilCommercial.Tort.AnimalLiabilityLadder
 #print axioms CnLaw.Semantics.AnimalLiabilityLadder.art1245_general_proven_intent_or_gross_exempt_or_mitigated
 #print axioms CnLaw.Semantics.AnimalLiabilityLadder.art1245_general_unproven_or_no_fault_strict

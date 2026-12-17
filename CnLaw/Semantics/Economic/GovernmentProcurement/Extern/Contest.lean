@@ -68,7 +68,7 @@ open RuleGauge.Formal.ContestSpecial (agencyInstrumentsAt AgencyInstrument)
   let yoe := y' % 400
   let mp := (x.m + 9) % 12
   let doy := (153 * mp + 2) / 5 + x.d - 1
-  era * 146097 + yoe * 365 + yoe / 4 - yoe / 100 + doy
+  era * 146097 + yoe * 365 + yoe / 4 - yoe / 100 + doy  -- time-period-approx-ok: 公历每 400 年共 146097 日，周期内按 4 年和 100 年规则增减闰日，365 仅为平年天数。
 
 /-- 日序号还原为年月日（与 `Ymd.serial` 互逆，下面用算例核对，未作一般证明）。 -/
 @[legal_model] def ofSerial (z : Nat) : Ymd :=
